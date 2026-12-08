@@ -2159,6 +2159,7 @@ function xItemHTML(q,n,mode){
  const sv=S.exam[q.id]||{},re=mode==="step"&&XRE[q.id],done=mode==="step"&&sv.ok&&!re,rev=mode==="review",m=XMARK[q.id]||{},cut=XCUT[q.id]||{};
  const pick=mode==="paper"||rev?(XPAPER&&XPAPER.a[q.id]):undefined,showWhy=done||rev;
  let h=`<div class="xq ${done?'done':''}" id="xq_${q.id}"><div class="xtop"><span class="xtopic">${q.topic}</span>`;
+ {const v=isT()&&TROWS?xtStat(q):null;if(v)h+=`<span class="xtry" style="${v[0]/v[1]<0.5?'background:#fde8e6;color:#b3261e;border-color:#b3261e;':''}font-weight:800">📊 처음에 맞힌 학생 ${v[0]}/${v[1]}명 (${Math.round(v[0]/v[1]*100)}%)</span>`;}
  if(mode==="step")h+=re?`<span class="xtry">🔁 다시 풀기 중 (점수 없음)</span>`:done?`<span class="stamp" style="font-size:.95rem">정답! +${sv.p}</span>`:(sv.t?`<span class="xtry">${sv.t}번 시도</span>`:"");
  if(rev)h+=pick===q.ans?`<span class="xres o">○ ${q.pts}점</span>`:`<span class="xres x">✕ 0점</span>`;
  h+=`</div>`+xTextBlock(q,n,mode);
@@ -2211,6 +2212,7 @@ function renderExamPrac(){
  <div class="xmodes"><button class="${XMODE==='step'?'on':''}" data-xm="step">① 한 문제씩 연습 <span class="pill ${d>=XQ.length?'g':d?'w':''}">${d}/${XQ.length}</span></button>
   <button class="${XMODE==='essay'?'on':''}" data-xm="essay">③ 논술형 연습 <span class="pill ${xnDone()>=XN.length?'g':xnDone()?'w':''}">${xnDone()}/${XN.length}</span></button>
   <button class="${XMODE==='paper'?'on':''}" data-xm="paper" ${open?'':'disabled'}>② 실전 모드 ${open?(fb!=null?`<span class="pill g">최고 ${fb}/${XTOTAL}점</span>`:'<span class="pill">열림</span>'):`<span class="small">🔒 ${XQ.length}문항을 모두 맞히면 열려요</span>`}</button></div>`;
+ if(isT()&&TROWS)h+=xtItemTable(true);
  h+=XMODE==="step"?xStepHTML():XMODE==="essay"?xnHTML():xPaperHTML();
  app.innerHTML=h; drawHud(); xBind(); if(XMODE==="essay")xnBind();
  app.querySelectorAll("[data-xm]").forEach(b=>b.onclick=()=>{XMODE=b.dataset.xm;renderExamPrac();window.scrollTo(0,0);});}
@@ -2245,7 +2247,7 @@ function xPaperHTML(){
 
 function xBind(){
  app.querySelectorAll("[data-xj]").forEach(b=>b.onclick=()=>{let j=+b.dataset.xj;
-  if(j===-1){if(xAllDone()){XMODE="paper";}else{j=XQ.findIndex(q=>!(S.exam[q.id]&&S.exam[q.id].ok));XCUR=j<0?0:j;}}else XCUR=j;
+  if(j===-1){if(xAllDone()){XMODE="paper";}else{j=XQ.findIndex(q=>!(S.exam[q.id]&&S.exam[q.id].ok));XCUR=j<0?0:j;}}else{XCUR=j;if(XMODE!=="step")XMODE="step";}
   renderExamPrac();window.scrollTo(0,0);});
  app.querySelectorAll(".xw").forEach(w=>w.onclick=()=>xTap(w));
  app.querySelectorAll("[data-xre]").forEach(b=>b.onclick=()=>{const id=b.dataset.xre;XRE[id]=1;XMARK[id]={};XCUT[id]={};XFOUND[id]=new Set();XMISS[id]=0;renderExamPrac();window.scrollTo(0,0);});
@@ -3533,6 +3535,30 @@ function grMigrate(st){return st;}
 
 /* ═══════ 센터장 ═══════ */
 let TPIN="", TROWS=null, TLOGS=null, TSEL=null;
+/* ═══ 센터장 — 📝 시험 연습 현황: 문항별 '처음에 맞힌 학생 / 푼 학생'과 학생별 문항 띠. 학급 명단(TROWS, 학생마다 한 줄)에서 계산한다 ═══ */
+function xtRows(){return (TROWS||[]).map(x=>{let st={};try{st=JSON.parse(x.state||'{}');}catch(e){}return {x,ex:st.exam||{},es:st.essay||{},xf:st.xfull||{}};})
+  .filter(r=>Object.keys(r.ex).some(k=>r.ex[k]&&(r.ex[k].t||r.ex[k].ok))||Object.keys(r.es).some(k=>r.es[k]&&r.es[k].ok)||r.xf.n);}
+function xtItemTable(jump){const rows=xtRows();if(!rows.length)return '';
+ let h='<div style="background:#fff;color:#1c2b3a;border-radius:10px;padding:10px 12px;margin:8px 0;overflow-x:auto"><div style="font-weight:800;font-size:.95rem;margin-bottom:6px">문항별 — 처음에 맞힌 학생 / 푼 학생 (낮을수록 수업에서 다시 짚을 문항) <span style="font-weight:400;font-size:.8rem;color:#65788e">· '+(TCLS?esc(TCLS)+'반':'전체 반')+' 참여 '+rows.length+'명'+(jump?' · 번호를 누르면 그 문항으로 가요':'')+'</span></div><table style="border-collapse:collapse;font-size:.9rem"><tr>';
+ XQ.forEach((q,i)=>{h+='<th style="padding:3px 9px;border-bottom:1px solid #d6dde5" title="'+esc(q.topic)+'">'+(jump?'<button type="button" data-xj="'+i+'" style="border:0;background:none;font:inherit;font-weight:800;color:#1c2b3a;cursor:pointer;padding:2px 4px;text-decoration:underline;min-height:0">'+(i+1)+'</button>':(i+1))+'</th>';});h+='</tr><tr>';
+ XQ.forEach(q=>{const tried=rows.filter(r=>r.ex[q.id]&&r.ex[q.id].t).length,first=rows.filter(r=>r.ex[q.id]&&r.ex[q.id].ok&&r.ex[q.id].t===1).length,p=tried?first/tried:null;
+  h+='<td style="text-align:center;padding:4px 9px;'+(p!=null&&p<0.5?'background:#fde8e6;color:#b3261e;font-weight:800':'')+'">'+(tried?first+'/'+tried:'-')+'</td>';});
+ let a=0;const tp=XTOPICS.map(t=>{const n=XQ.filter(q=>q.topic===t).length,s=(a+1)+(n>1?'~'+(a+n):'')+' '+t;a+=n;return s;}).join(' · ');
+ return h+'</tr></table><div style="font-size:.78rem;color:#65788e;margin-top:4px">'+tp+'</div></div>';}
+function xtStat(q){const rows=xtRows();if(!rows.length)return null;const tried=rows.filter(r=>r.ex[q.id]&&r.ex[q.id].t).length,first=rows.filter(r=>r.ex[q.id]&&r.ex[q.id].ok&&r.ex[q.id].t===1).length;return tried?[first,tried]:null;}
+function xtHTML(){const rows=xtRows();
+ if(!rows.length)return '<p class="small">아직 시험 연습을 시작한 학생이 없어요.</p>';
+ const C=['background:#e9edf2','background:#2f9e63','background:#b7e4c7;color:#135c36','','background:#fff;box-shadow:inset 0 0 0 2px #d9534f;color:#b3261e'];
+ const cell=(st,txt,tip)=>'<i title="'+esc(tip)+'" style="display:inline-block;width:19px;height:19px;border-radius:4px;font-style:normal;font-size:11px;line-height:19px;text-align:center;font-weight:800;'+C[st]+'">'+txt+'</i>';
+ const stOf=(r,q)=>{const v=r.ex[q.id];if(!v||(!v.t&&!v.ok))return 0;if(v.ok)return v.t===1?1:2;return 4;};
+ let h=xtItemTable(false);
+ h+='<div style="background:#fff;color:#1c2b3a;border-radius:10px;padding:10px 12px;margin:8px 0;overflow-x:auto"><div style="font-size:.8rem;color:#65788e;margin-bottom:6px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">'+cell(1,'','')+' 처음에 맞힘 '+cell(2,'2','')+' 다시 풀어 맞힘(숫자 = 시도 횟수) '+cell(4,'3','')+' 틀린 채 멈춤 '+cell(0,'','')+' 아직 안 풂</div>';
+ h+='<table style="border-collapse:collapse;font-size:.9rem;width:100%"><tr style="background:#eef1f4"><th style="padding:6px;text-align:left">반 번호 이름</th><th style="text-align:left;padding-left:6px">문항 1~'+XQ.length+'</th><th>푼 문항</th><th>처음에 맞힘</th><th>실전 (첫/최고)</th><th>논술</th></tr>';
+ rows.forEach(r=>{let ok=0,f1=0;const strip=XQ.map((q,i)=>{const st=stOf(r,q),v=r.ex[q.id]||{};if(st===1){ok++;f1++;}else if(st===2)ok++;return cell(st,st===2||st===4?(v.t||''):'',(i+1)+'번 '+q.topic);}).join('');
+  const es=XN.map(n=>{const v=r.es[n.id];if(!v||!v.ok)return '-';const sc=(v.self||[]).reduce((a,k)=>a+n.rubric[k][1],0);return (v.self&&v.self.length?sc+'/'+n.pts:'제출');}).join(' · ');
+  h+='<tr style="border-top:1px solid #eef2f7"><td style="padding:5px 6px;white-space:nowrap;font-weight:700">'+esc(r.x.cls)+'반 '+esc(r.x.num)+'번 '+esc(r.x.name||'')+'</td><td style="padding:4px 6px;white-space:nowrap"><span style="display:inline-flex;gap:2px;align-items:center">'+strip+'</span></td><td style="text-align:center;white-space:nowrap">'+ok+'/'+XQ.length+'</td><td style="text-align:center">'+f1+'</td><td style="text-align:center;white-space:nowrap">'+(r.xf.n?esc(r.xf.first)+' / '+esc(r.xf.best)+'점 ('+r.xf.n+'회)':'-')+'</td><td style="text-align:center;white-space:nowrap">'+es+'</td></tr>';});
+ return h+'</table></div>';}
+
 function renderTeacher(){
  if(!TPIN){
   app.innerHTML=`${hudBlock()}<div class="card" style="max-width:520px;margin:40px auto"><h3>📋 센터장 전용</h3><p class="small">센터장 코드를 입력하세요. ${API?"(시트 '설정' 탭의 PIN)":"(서버 미연결: 임시 코드)"}</p>
@@ -3560,6 +3586,7 @@ function renderTeacher(){
   <select id="tcls" style="width:auto;min-width:120px;padding:8px 12px"><option value="">전체 반</option>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<option ${TCLS==String(n)?'selected':''}>${n}</option>`).join("")}</select>
   <button class="btn-s" id="treload" style="min-height:44px">새로고침</button><button class="btn-g" id="tlock" style="min-height:44px;margin-left:auto">잠그기</button></div>
   ${setup}<div class="card" style="padding:0;overflow:hidden"><div style="overflow:auto;max-height:52vh"><table class="r" id="rtable"><tr><th>반</th><th>번호</th><th>이름</th><th class="c">점수</th><th>등급</th><th>진도 (01·02·03·04·보너스)</th><th class="c">보고 통과</th><th class="c">추리</th><th class="c">시험</th><th class="c">시즌 1</th><th>최근</th><th>콜사인</th></tr><tr><td colspan="12" class="small">불러오는 중…</td></tr></table></div></div>
+  <div class="card"><h3>📝 시험 연습 현황 <span class="small">— 위에서 반을 고르면 그 반만 보여요. 센터장 체험으로 ‘시험 연습’을 열면 문항마다 이 통계가 함께 보입니다</span></h3><div id="texam"><p class="small">불러오는 중…</p></div></div>
   <div class="card"><h3>🍬 보급 신청 결재 <span class="small">— 지급하고 나서 ‘지급’을 누르세요</span></h3><div id="cpList"><p class="small">불러오는 중…</p></div></div>
   <div class="card"><h3>🏆 명예의 전당 Ⅱ <span class="small">— 아라호 레전드 Ⅱ(250점 이상)</span></h3><div id="thof" class="small">불러오는 중…</div></div>
   <div id="tdetail"></div>`;
@@ -3591,6 +3618,7 @@ async function loadRoster(){
      const wr=Object.values(st.writes||{}),wok=wr.filter(w=>w.ok).length,ex=OBS.filter(o=>(st.wanted||{})[o.id]).length,xp=XQ.filter(q=>(st.exam||{})[q.id]&&st.exam[q.id].ok).length;
      const prog=CH.map(c=>{const p=chapProgFrom(c,st);return `<span class="pill ${p.d>=p.total?'g':p.d>0?'w':''}">${p.d}/${p.total}</span>`;}).join(" ");
      return `<tr data-i="${i}" class="${TSEL===i?'sel':''}" style="cursor:pointer"><td>${esc(x.cls)}</td><td>${esc(x.num)}</td><td><b>${esc(x.name)}</b></td><td class="c">${esc(x.pts)}</td><td>${esc(x.rank)}</td><td>${prog}</td><td class="c">${wok}/4</td><td class="c">${ex}/${OBS.length}</td><td class="c">${xp}/${XQ.length}${st.xfull&&st.xfull.best!=null?`<br><span class="small">실전 ${st.xfull.best}</span>`:""}</td><td class="c small">${x.prev===''||x.prev==null?'—':esc(x.prev)}</td><td class="small">${x.seen?x.seen.slice(5,16).replace('T',' '):''}</td><td>${x.code?`<span class="small">${esc(x.code)}</span> <button class="btn-g rc" data-c="${esc(x.cls)}" data-n="${esc(x.num)}" style="min-height:30px;padding:2px 8px;font-size:.8rem">초기화</button>`:'<span class="small">—</span>'}</td></tr>`;}).join(""):'<tr><td colspan="12" class="small">아직 접속한 학생이 없어요.</td></tr>');
+   {const te=document.getElementById("texam");if(te)te.innerHTML=xtHTML();}
    tb.querySelectorAll(".rc").forEach(bt=>bt.onclick=async(ev)=>{ev.stopPropagation(); if(!bt.dataset.ok){bt.dataset.ok=1;bt.textContent="정말 초기화?";return;} try{await call({action:'resetcode',pin:TPIN,cls:bt.dataset.c,num:bt.dataset.n});toast("콜사인 초기화 — 학생이 다음 입장 때 새로 정합니다");loadRoster();}catch(e){toast("실패: "+e);} });
    tb.querySelectorAll("tr[data-i]").forEach(tr=>tr.onclick=()=>{TSEL=+tr.dataset.i;tb.querySelectorAll("tr").forEach(t=>t.classList.remove("sel"));tr.classList.add("sel");showDetail(TROWS[TSEL]);});
  }catch(e){tb.innerHTML=tb.rows[0].outerHTML+`<tr><td colspan="9"><div class="fb no">불러오기 실패: ${esc(e)}</div></td></tr>`;}
