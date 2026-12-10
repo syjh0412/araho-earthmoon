@@ -2241,7 +2241,7 @@ function xDoneBar(){const d=xDoneMark();if(!d)return '';
 function xRdCur(){const r=S.rd||[],L=r[r.length-1];return L&&!L.end?L:null;}
 function xRdScore(ex){let s=0,d=0;XQ.forEach(q=>{const v=ex&&ex[q.id];if(v&&v.ok){d++;if(v.t===1&&!v.gv)s+=q.pts;}});return {s:s,d:d};}
 function xRdTot(){return XQ.reduce((a,q)=>a+q.pts,0);}
-function xRdSync(){const R=xRdCur();if(!R)return;XQ.forEach(q=>{const v=R.exam[q.id];if(!(v&&v.ok))XRE[q.id]=1;});}
+function xRdSync(){const R=xRdCur();if(!R)return;if(XQ.every(q=>R.exam[q.id]&&R.exam[q.id].ok)){R.end=R.end||Date.now();return;}XQ.forEach(q=>{const v=R.exam[q.id];if(!(v&&v.ok))XRE[q.id]=1;});}
 function xReBar(){const ex=S.exam||{},one=xRdScore(ex);if(!one.d)return '';xRdSync();
  const all=XQ.every(q=>ex[q.id]&&ex[q.id].ok),R=xRdCur(),rd=S.rd||[],tot=xRdTot();
  const parts=[`1차 <b>${one.s}점</b>`+(all?'':` <small>(${one.d}/${XQ.length}문항)</small>`)].concat(rd.map((r,k)=>{const c=xRdScore(r.exam);return `${k+2}차 <b>${c.s}점</b>`+(r.end?'':` <small>(푸는 중 ${c.d}/${XQ.length})</small>`);}));
@@ -2258,6 +2258,37 @@ function xRdPick(id,ok){const R=xRdCur();if(!R||!XRE[id])return;const v=R.exam[i
  if(XQ.every(q=>R.exam[q.id]&&R.exam[q.id].ok)){R.end=Date.now();const n=S.rd.length+1,sc=xRdScore(R.exam).s;setTimeout(()=>xFanfare(n+'차 복습 완료!','이번 점수 '+sc+'점 / '+xRdTot()+'점. 다시 풀수록 진짜 내 것이 돼!'),700);}
  save();}
 document.addEventListener("click",function(e){const b=e.target&&e.target.closest&&e.target.closest("[data-xall]");if(b)xRdStart();});
+/* ── 여러 기기의 연습 기록 합치기: 문항마다 더 나은 기록을 남긴다 (맞힘 > 처음에 맞힘 > 적은 시도) ── */
+function xMergeRec(a,b){
+ if(!a||typeof a!=="object")return b||null; if(!b||typeof b!=="object")return a;
+ var better=function(x,y){if(!x)return y;if(!y)return x;if(!!x.ok!==!!y.ok)return x.ok?x:y;
+  if(x.ok){var fx=x.t===1&&!x.gv,fy=y.t===1&&!y.gv;if(fx!==fy)return fx?x:y;return (x.t||0)<=(y.t||0)?x:y;}return (x.t||0)>=(y.t||0)?x:y;};
+ var mex=function(p,q){p=p||{};q=q||{};var o={};Object.keys(p).concat(Object.keys(q)).forEach(function(k){o[k]=better(p[k],q[k]);});return o;};
+ var o=Object.assign({},b,a);
+ o.exam=mex(a.exam,b.exam); o.essay=mex(a.essay,b.essay);
+ var fa=a.xfull||{},fb=b.xfull||{},big=(fa.n||0)>=(fb.n||0)?fa:fb;
+ o.xfull=Object.assign({},big); if(fa.best!=null||fb.best!=null)o.xfull.best=Math.max(fa.best||0,fb.best||0); if(fa.first!=null||fb.first!=null)o.xfull.first=fa.first!=null?fa.first:fb.first;
+ var ra=a.rd||[],rb=b.rd||[];o.rd=[];
+ for(var k=0;k<Math.max(ra.length,rb.length);k++){var x=ra[k],y=rb[k];if(!x||!y){o.rd.push(x||y);continue;}
+  o.rd.push({st:x.st||y.st,exam:mex(x.exam,y.exam),end:x.end||y.end});}
+ o.pts=Math.max(a.pts||0,b.pts||0);
+ if(Array.isArray(a.log)||Array.isArray(b.log))o.log=((a.log||[]).length>=(b.log||[]).length?a.log:b.log)||[];
+ return o;}
+/* 아라호: 시험 연습 부분(exam·essay·xfull·rd)만 두 기록을 합친다 */
+function xArahoMerge(loc,sv){const pick=o=>({exam:(o&&o.exam)||{},essay:(o&&o.essay)||{},xfull:(o&&o.xfull)||{},rd:(o&&o.rd)||[]});
+ const m=xMergeRec(pick(loc),pick(sv));S.exam=m.exam;S.essay=m.essay;S.xfull=m.xfull;S.rd=m.rd;}
+/* 서버 기록 받아 합치기 (새로고침·다른 기기) */
+function xArahoPull(code,quiet){if(!API||!me||isT()||isG())return Promise.resolve(false);
+ return call({action:'login',cls:me.cls,num:me.num,name:me.name,code:code}).then(r=>{
+  if(!r||!r.state)return true; const sv=r.state,loc=S,before=JSON.stringify(S);
+  if((sv.pts||0)>(S.pts||0))S={...freshState(),...sv}; xArahoMerge(loc,sv);
+  if(JSON.stringify(S)!==before){save(); if(view==="exam")renderExamPrac(); else if(!quiet)render();}
+  return true;}).catch(e=>{if(!quiet)toast(String(e));return false;});}
+function xPullBtn(){if(!API||!me||isT()||isG()||me.code)return '';
+ return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fff8e1;border:1px solid #f1d58a;color:#5a4300;border-radius:12px;padding:8px 12px;margin:0 0 10px;font-size:14px">🔄 다른 기기에서 푼 기록도 함께 보려면 <button type="button" data-xpull="1" style="border:0;background:#5a4300;color:#fff;font:inherit;font-weight:700;border-radius:9px;padding:6px 12px;cursor:pointer">콜사인 한 번 넣기</button></div>`;}
+document.addEventListener("click",function(e){const b=e.target&&e.target.closest&&e.target.closest("[data-xpull]");if(!b)return;
+ const c=(prompt("아라호에 들어갈 때 쓰는 콜사인을 넣어 주세요")||"").trim();if(!c)return;
+ xArahoPull(c,false).then(ok=>{if(ok){me.code=c;try{localStorage.setItem(LS_ME,JSON.stringify(me));}catch(x){}toast("다른 기기 기록까지 합쳤어요 ✅");if(view==="exam")renderExamPrac();}});});
 function renderExamPrac(){
  S.exam=S.exam||{}; S.xfull=S.xfull||{};
  const open=xAllDone()||isT()||isG();
@@ -2277,7 +2308,7 @@ function renderExamPrac(){
 function xStepHTML(){
  if(XCUR<0||XCUR>=XQ.length)XCUR=0;
  const q=XQ[XCUR],sv=S.exam[q.id]||{};
- let h=xDoneBar()+xReBar()+`<div class="xdots">${XQ.map((z,i)=>{const v=S.exam[z.id];return `<button class="${i===XCUR?'cur':''} ${(xRdCur()?((xRdCur().exam[z.id]||{}).ok):(v&&v.ok))?'ok':''}" data-xj="${i}" title="${z.topic}">${i+1}</button>`;}).join("")}</div>`;
+ let h=xDoneBar()+xPullBtn()+xReBar()+`<div class="xdots">${XQ.map((z,i)=>{const v=S.exam[z.id];return `<button class="${i===XCUR?'cur':''} ${(xRdCur()?((xRdCur().exam[z.id]||{}).ok):(v&&v.ok))?'ok':''}" data-xj="${i}" title="${z.topic}">${i+1}</button>`;}).join("")}</div>`;
  if(XCUR===0&&!sv.ok&&!sv.t&&!xKeysDone(q))h+=`<div class="card" style="margin-top:8px"><h3>✏️ 처음 보는 정기시험, 이렇게 풀어요</h3><ol class="steps">
   <li><b>조건부터 찾기</b> — 시각(20시), 방향(서쪽 하늘), 간격(15일), ‘순서 없이’, ‘옳은 것만 있는 대로’처럼 답을 정하는 말을 먼저 찾아요</li>
   <li><b>그림의 기호</b>(A, B, (가)~(라), ㉮~㉵, ①~⑤)가 문제에서 모두 쓰인다는 걸 기억하기</li>
@@ -3242,7 +3273,7 @@ function renderGate(){
    b.disabled=true;b.textContent="확인 중…";
    const cand={cls,num,name};
    if(API){try{const r=await call({action:'login',...cand,code:code||''}); if(r.name)cand.name=r.name; me=cand; loadLocal();
-        if(r.state){const sv=r.state; if((sv.pts||0)>=(S.pts||0)) S={...freshState(),...sv};}
+        if(r.state){const sv=r.state,loc=S; if((sv.pts||0)>=(S.pts||0)) S={...freshState(),...sv}; xArahoMerge(loc,sv);} if(hasR&&code)me.code=code;
         window.__adj=r.adj||null;
         if(r.prev){S.prev={pts:r.prev.pts,rank:r.prev.rank}; if(!S.sty&&r.prev.sty){S.sty={look:r.prev.sty.look,hair:r.prev.sty.hair};}} setSync('on');}
      catch(e){ b.disabled=false;b.textContent="관제센터 입장"; m.innerHTML='<span style="color:var(--red)">'+esc(e)+'</span>'; return; }}
@@ -3897,6 +3928,9 @@ document.addEventListener("keydown",e=>{if(!deck)return;if(e.target.closest("tex
  else if(["home","crew","learn","obs","moon","comms","teacher"].includes(h))view=h;})();
 if(me){loadLocal(); if(API){call({action:'ping'}).then(r=>{AI_ON=!!r.ai;setSync('on');showAI();}).catch(()=>setSync('err'));}}
 render();
+/* 새로고침해도 다른 기기에서 한 기록이 보이게: 콜사인이 저장된 학생이면 조용히 서버 기록을 받아 합친다 */
+if(me&&me.code&&!me.guest&&me.cls!=="T")setTimeout(()=>xArahoPull(me.code,true),500);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&me&&me.code&&!me.guest&&me.cls!=="T")xArahoPull(me.code,true);});
 </script>
 </body>
 </html>
